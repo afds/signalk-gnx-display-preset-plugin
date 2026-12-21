@@ -280,3 +280,26 @@ describe('evaluate', () => {
     })
   })
 })
+
+describe('hysteresis under NOT', () => {
+  // a steady input must give the same answer whether the preset was active or not
+  it('NOT BETWEEN stays active just inside the band edge', () => {
+    const v = { a: 11 }
+    expect(eval$('NOT a BETWEEN(0, 10, 2)', v, false)).to.equal(true)
+    expect(eval$('NOT a BETWEEN(0, 10, 2)', v, true)).to.equal(true)
+  })
+  it('NOT BETWEEN, once active, holds until the value is past the band minus hysteresis', () => {
+    expect(eval$('NOT a BETWEEN(0, 10, 2)', { a: 9 }, true)).to.equal(true)
+    expect(eval$('NOT a BETWEEN(0, 10, 2)', { a: 7 }, true)).to.equal(false)
+    expect(eval$('NOT a BETWEEN(0, 10, 2)', { a: 9 }, false)).to.equal(false)
+  })
+  it('NOT OUTSIDE is sticky the same way', () => {
+    expect(eval$('NOT a OUTSIDE(0, 10, 2)', { a: 11 }, true)).to.equal(true)
+    expect(eval$('NOT a OUTSIDE(0, 10, 2)', { a: 13 }, true)).to.equal(false)
+    expect(eval$('NOT a OUTSIDE(0, 10, 2)', { a: 11 }, false)).to.equal(false)
+  })
+  it('double NOT behaves like no NOT', () => {
+    expect(eval$('NOT NOT a BETWEEN(0, 10, 2)', { a: 11 }, true)).to.equal(true)
+    expect(eval$('NOT NOT a BETWEEN(0, 10, 2)', { a: 11 }, false)).to.equal(false)
+  })
+})

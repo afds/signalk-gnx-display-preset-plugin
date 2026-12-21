@@ -296,3 +296,14 @@ describe('extractPaths', () => {
     expect(extractPaths(node)).to.have.members(['wind.angle'])
   })
 })
+
+describe('parser rejects malformed values', () => {
+  for (const expr of ['a > .', 'a > 1.2.3', 'a != .', 'a BETWEEN(-., 1)', "a > 'countdown'", "a <= 'x'", 'a BETWEEN(10, 0)', 'a OUTSIDE(5deg, -5deg)']) {
+    it(expr, () => expect(() => parseExpression(expr)).to.throw())
+  }
+  it('still accepts .5, 5., -0.5 and string equality', () => {
+    for (const expr of ['a > .5', 'a < 5.', 'a > -0.5', "a == 'x'", "a != 'x'", 'a BETWEEN(5, 5)']) {
+      expect(() => parseExpression(expr), expr).not.to.throw()
+    }
+  })
+})
