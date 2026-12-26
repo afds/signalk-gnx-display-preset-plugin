@@ -512,3 +512,36 @@ describe('Default profile', () => {
     expect(app.emitted.map(m => m['Preset Index'])).to.deep.equal([1, 2, 1])
   })
 })
+
+
+describe('README profile for signalk-racer', () => {
+  // Read from the README so that the documented expressions are the ones tested
+  const readme = require('fs').readFileSync(require('path').join(__dirname, '../README.md'), 'utf8')
+  const section = readme.split('### Using with signalk-racer')[1].split('\n## ')[0]
+  const presets = [...section.matchAll(/^\| \d \| ([^|]+) \| `([^`]+)` \|$/gm)].map(m => ({ name: m[1], when: m[2] }))
+  const START = '2026-10-30T10:05:00.000Z'
+
+  // The values racer's own timer publishes
+  for (const [state, timeToStart, startTime, twa, expected] of [
+    ['idle', 300, undefined, 40, 3],
+    ['counting down', 200, START, 40, 0],
+    ['racing upwind', 0, START, -40, 1],
+    ['racing downwind', 0, START, 150, 2],
+    ['reset', 300, null, 40, 3]
+  ]) {
+    it(`${state} selects preset ${expected}`, async () => {
+      expect(presets).to.have.lengthOf(4)
+      const app = createMockApp({
+        'navigation.racing.timeToStart.value': timeToStart,
+        'navigation.racing.startTime.value': startTime,
+        'environment.wind.angleTrueWater.value': twa * Math.PI / 180
+      })
+      const plugin = pluginFactory(app)
+      plugin.start({ activeProfile: 'racer', debounceMs: 1, profiles: [{ name: 'racer', presets }] })
+      app._deltaCb({})
+      await new Promise(resolve => setTimeout(resolve, 15))
+      plugin.stop()
+      expect(app.emitted.map(m => m['Preset Index'])).to.deep.equal([expected])
+    })
+  }
+})
