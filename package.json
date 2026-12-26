@@ -17,7 +17,12 @@
     "signalk-category-nmea-2000"
   ],
   "signalk": {
-    "displayName": "GNX Display Preset Selector"
+    "displayName": "GNX Display Preset Selector",
+    "recommends": [
+      "signalk-garmin-race-timer-plugin",
+      "signalk-racer",
+      "signalk-derived-data"
+    ]
   },
   "repository": {
     "type": "git",

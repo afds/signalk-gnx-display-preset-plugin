@@ -14,7 +14,7 @@ When racing, different display layouts are useful at different times — a count
 - A Signal K server with an NMEA 2000 connection that can transmit, on the same network as the GNX display.
 - For the default racing profile:
   - `navigation.racing.status`. This path is not part of the Signal K specification. [signalk-garmin-race-timer-plugin](https://github.com/afds/signalk-garmin-race-timer-plugin) ([npm](https://www.npmjs.com/package/signalk-garmin-race-timer-plugin)) publishes it from a Garmin race timer on the NMEA 2000 network, with the values `countdown`, `countdownPaused`, `racing` and `raceFinished`. Without it, or another source of the same values, the default profile always selects the Sailing preset.
-  - `environment.wind.angleTrueWater`, the true wind angle in radians, negative to port.
+  - `environment.wind.angleTrueWater`, the true wind angle in radians, negative to port. If your instruments do not send it, [signalk-derived-data](https://github.com/SignalK/signalk-derived-data) can calculate it.
 
 Profiles that use other paths do not need the race timer plugin. For example, [signalk-racer](https://github.com/gregw/signalk-racer) can be used instead, with the built-in [`signalk-racer` profile](#using-with-signalk-racer).
 
