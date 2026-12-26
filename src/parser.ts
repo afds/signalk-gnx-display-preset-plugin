@@ -123,7 +123,7 @@ function tokenize(input: string): Token[] {
     // Words: keywords (AND, OR, NOT, BETWEEN, OUTSIDE) or paths
     if (/[a-zA-Z_]/.test(input[i])) {
       let word = ''
-      while (i < input.length && /[a-zA-Z0-9._]/.test(input[i])) {
+      while (i < input.length && /[a-zA-Z0-9._-]/.test(input[i])) {
         word += input[i++]
       }
       const upper = word.toUpperCase()

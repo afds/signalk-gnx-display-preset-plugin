@@ -379,3 +379,178 @@ describe('REST API', () => {
     plugin.stop()
   })
 })
+
+
+describe('Startup robustness', () => {
+  const profileOf = (...whens) => ({
+    activeProfile: 'test',
+    debounceMs: 5,
+    profiles: [{ name: 'test', presets: whens.map(when => ({ name: when, when })) }]
+  })
+
+  function recordStatus(app) {
+    const calls = []
+    app.setPluginStatus = (msg) => calls.push({ type: 'status', msg })
+    app.setPluginError = (msg) => calls.push({ type: 'error', msg })
+    return calls
+  }
+
+  it('re-sends the active preset when NMEA 2000 output becomes available', function (done) {
+    const app = createMockApp({ 'navigation.racing.status.value': 'racing' })
+    const plugin = pluginFactory(app)
+    plugin.start({ ...DEFAULT_CONFIG, debounceMs: 5 })
+    app._deltaCb({})
+
+    setTimeout(() => {
+      expect(app.emitted.map(m => m['Preset Index'])).to.deep.equal([1])
+      app.emit('nmea2000OutAvailable')
+      expect(app.emitted.map(m => m['Preset Index'])).to.deep.equal([1, 1])
+
+      plugin.stop()
+      expect(app.listenerCount('nmea2000OutAvailable')).to.equal(0)
+      done()
+    }, 20)
+  })
+
+  it('sends nothing on NMEA 2000 output available when no preset is active', () => {
+    const app = createMockApp({})
+    const plugin = pluginFactory(app)
+    plugin.start(DEFAULT_CONFIG)
+    app.emit('nmea2000OutAvailable')
+    expect(app.emitted).to.have.lengthOf(0)
+    plugin.stop()
+  })
+
+  it('leaves the parse error as the final status, naming every broken preset', () => {
+    const app = createMockApp({})
+    const calls = recordStatus(app)
+    const plugin = pluginFactory(app)
+    plugin.start(profileOf('a.b = 1', "c.d == 'x'", 'e.f >', 'true'))
+    const last = calls[calls.length - 1]
+    expect(last.type).to.equal('error')
+    expect(last.msg).to.include('a.b = 1').and.to.include('e.f >')
+    plugin.stop()
+  })
+
+  it('leaves the parse error as the final status when no paths remain', () => {
+    const app = createMockApp({})
+    const calls = recordStatus(app)
+    const plugin = pluginFactory(app)
+    plugin.start(profileOf('a.b = 1', '', '', ''))
+    expect(calls[calls.length - 1].type).to.equal('error')
+    plugin.stop()
+  })
+
+  it('sends a preset for a profile whose only condition is true', function (done) {
+    this.timeout(3000)
+    const app = createMockApp({})
+    const plugin = pluginFactory(app)
+    plugin.start(profileOf('', '', 'true', ''))
+    setTimeout(() => {
+      expect(app.emitted.map(m => m['Preset Index'])).to.deep.equal([2])
+      plugin.stop()
+      done()
+    }, 1100)
+  })
+
+  it('does not throw when the active profile has no presets', () => {
+    const app = createMockApp({})
+    const plugin = pluginFactory(app)
+    expect(() => plugin.start({ activeProfile: 'test', profiles: [{ name: 'test' }] })).to.not.throw()
+    plugin.stop()
+  })
+
+  it('uses the default profile when started without configuration', () => {
+    const app = createMockApp({})
+    const plugin = pluginFactory(app)
+    plugin.start({})
+    expect(app._subscribedPaths).to.have.members(['navigation.racing.status', 'environment.wind.angleTrueWater'])
+    plugin.stop()
+  })
+})
+
+
+describe('Default profile', () => {
+  function presetFor(status, twaDeg, done, check) {
+    const app = createMockApp({
+      'navigation.racing.status.value': status,
+      'environment.wind.angleTrueWater.value': twaDeg * Math.PI / 180
+    })
+    const plugin = pluginFactory(app)
+    plugin.start({ debounceMs: 5 })
+    app._deltaCb({})
+    setTimeout(() => {
+      plugin.stop()
+      try { check(app.emitted.map(m => m['Preset Index'])); done() } catch (e) { done(e) }
+    }, 20)
+  }
+
+  // The values published by signalk-garmin-race-timer-plugin
+  for (const [status, twa, expected] of [
+    ['countdown', 40, 0],
+    ['countdownPaused', 40, 3], // also reported by an idle timer
+    ['racing', -40, 1],
+    ['racing', 150, 2],
+    ['raceFinished', 40, 3]
+  ]) {
+    it(`${status} at ${twa} degrees selects preset ${expected}`, function (done) {
+      presetFor(status, twa, done, emitted => expect(emitted).to.deep.equal([expected]))
+    })
+  }
+
+  it('does not flap between upwind and downwind on a beam reach', async () => {
+    const store = { 'navigation.racing.status.value': 'racing' }
+    const app = createMockApp(store)
+    const plugin = pluginFactory(app)
+    plugin.start({ debounceMs: 1 })
+    for (const deg of [78, 88, 98, 82, 102, 92, 82, 98, 78, 98]) {
+      store['environment.wind.angleTrueWater.value'] = deg * Math.PI / 180
+      app._deltaCb({})
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    plugin.stop()
+    expect(app.emitted.map(m => m['Preset Index'])).to.deep.equal([1, 2, 1])
+  })
+})
+
+
+describe('README profile tables', () => {
+  const readme = require('fs').readFileSync(require('path').join(__dirname, '../README.md'), 'utf8')
+
+  for (const [name, heading] of [['default', '### Default profile'], ['signalk-racer', '### Using with signalk-racer']]) {
+    it(`matches the built-in ${name} profile`, () => {
+      const section = readme.split(heading + '\n')[1].split(/\n##+ /)[0]
+      const documented = [...section.matchAll(/^\| \d \| ([^|]+) \| `([^`]+)` \|$/gm)].map(m => ({ name: m[1], when: m[2] }))
+      const profile = pluginFactory(createMockApp({})).schema.properties.profiles.default.find(p => p.name === name)
+      expect(documented).to.deep.equal(profile.presets)
+    })
+  }
+})
+
+
+describe('signalk-racer profile', () => {
+  const START = '2026-10-30T10:05:00.000Z'
+
+  // The values racer's own timer publishes
+  for (const [state, timeToStart, startTime, twa, expected] of [
+    ['idle', 300, undefined, 40, 3],
+    ['counting down', 200, START, 40, 0],
+    ['racing upwind', 0, START, -40, 1],
+    ['racing downwind', 0, START, 150, 2],
+    ['reset', 300, null, 40, 3]
+  ]) {
+    it(`${state} selects preset ${expected}`, async () => {
+      const app = createMockApp({
+        'navigation.racing.timeToStart.value': timeToStart,
+        'navigation.racing.startTime.value': startTime,
+        'environment.wind.angleTrueWater.value': twa * Math.PI / 180
+      })
+      const plugin = pluginFactory(app)
+      plugin.start({ activeProfile: 'signalk-racer', debounceMs: 1 })
+      app._deltaCb({})
+      await new Promise(resolve => setTimeout(resolve, 15))
+      plugin.stop()
+      expect(app.emitted.map(m => m['Preset Index'])).to.deep.equal([expected])
+    })
+  }
+})
