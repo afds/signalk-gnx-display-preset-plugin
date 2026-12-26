@@ -498,12 +498,12 @@ describe('Default profile', () => {
     })
   }
 
-  it('does not flap between upwind and downwind around the 90 degree boundary', async () => {
+  it('does not flap between upwind and downwind on a beam reach', async () => {
     const store = { 'navigation.racing.status.value': 'racing' }
     const app = createMockApp(store)
     const plugin = pluginFactory(app)
     plugin.start({ debounceMs: 1 })
-    for (const deg of [88, 92, 96, 92, 96, 88, 92]) {
+    for (const deg of [78, 88, 98, 82, 102, 92, 82, 98, 78, 98]) {
       store['environment.wind.angleTrueWater.value'] = deg * Math.PI / 180
       app._deltaCb({})
       await new Promise(resolve => setTimeout(resolve, 10))

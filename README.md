@@ -36,7 +36,7 @@ Each profile contains exactly 4 presets (matching the 4 GNX display preset slots
 Each preset's `when` field accepts a human-readable expression string:
 
 ```
-navigation.racing.status == 'racing' AND environment.wind.angleTrueWater BETWEEN(-90deg, 90deg, 5deg)
+navigation.racing.status == 'racing' AND environment.wind.angleTrueWater BETWEEN(-80deg, 80deg, 20deg)
 ```
 
 #### Operators
@@ -56,15 +56,15 @@ navigation.racing.status == 'racing' AND environment.wind.angleTrueWater BETWEEN
 
 `BETWEEN` and `OUTSIDE` accept an optional third argument — a non-negative deadband that widens the accepted range *while the preset is already active*. The entry threshold stays strict; the exit threshold becomes sticky. This prevents rapid flapping between presets when a value oscillates around a boundary.
 
-Example — Upwind preset stays active until wind angle drifts past ±95° rather than flipping at exactly ±90°:
+Example — Upwind preset is entered within ±80° and stays active until the wind angle drifts past ±100°:
 
 ```
-environment.wind.angleTrueWater BETWEEN(-90deg, 90deg, 5deg)
+environment.wind.angleTrueWater BETWEEN(-80deg, 80deg, 20deg)
 ```
 
 The `deg` suffix works for the hysteresis argument too, since the tokenizer converts degrees to radians uniformly.
 
-Because the first match wins, a preset's hysteresis has no effect at a boundary where an earlier preset already matches. In the default profile only Upwind needs it: Downwind is entered past ±95°, and Upwind again at ±90°.
+Because the first match wins, a preset's hysteresis has no effect at a boundary where an earlier preset already matches. In the default profile only Upwind needs it: Downwind takes over past ±100°, and Upwind again within ±80°. In between, the current preset stays, so wind noise on a beam reach does not make the display flap.
 
 Hysteresis is currently supported only on `BETWEEN` and `OUTSIDE`. Other comparison operators (`>`, `<`, `>=`, `<=`) do not accept a hysteresis argument.
 
@@ -104,8 +104,8 @@ The plugin ships with a default racing profile:
 | Preset | Name | Expression |
 |---|---|---|
 | 0 | Racing timer | `navigation.racing.status == 'countdown'` |
-| 1 | Upwind | `navigation.racing.status == 'racing' AND environment.wind.angleTrueWater BETWEEN(-90deg, 90deg, 5deg)` |
-| 2 | Downwind | `navigation.racing.status == 'racing' AND environment.wind.angleTrueWater OUTSIDE(-90deg, 90deg)` |
+| 1 | Upwind | `navigation.racing.status == 'racing' AND environment.wind.angleTrueWater BETWEEN(-80deg, 80deg, 20deg)` |
+| 2 | Downwind | `navigation.racing.status == 'racing' AND environment.wind.angleTrueWater OUTSIDE(-80deg, 80deg)` |
 | 3 | Sailing | `true` |
 
 The race status comes from [signalk-garmin-race-timer-plugin](https://github.com/afds/signalk-garmin-race-timer-plugin); see [Requirements](#requirements).

@@ -20,13 +20,14 @@ const DEFAULT_PROFILES: ProfileConfig[] = [
         when: "navigation.racing.status == 'countdown'",
       },
       {
+        // Enter below 80 degrees, leave above 100: the wide band avoids flapping on a beam reach
         name: "Upwind",
-        when: "navigation.racing.status == 'racing' AND environment.wind.angleTrueWater BETWEEN(-90deg, 90deg, 5deg)",
+        when: "navigation.racing.status == 'racing' AND environment.wind.angleTrueWater BETWEEN(-80deg, 80deg, 20deg)",
       },
       {
         // No hysteresis: Upwind is evaluated first, so its own deadband already covers this boundary
         name: "Downwind",
-        when: "navigation.racing.status == 'racing' AND environment.wind.angleTrueWater OUTSIDE(-90deg, 90deg)",
+        when: "navigation.racing.status == 'racing' AND environment.wind.angleTrueWater OUTSIDE(-80deg, 80deg)",
       },
       {
         name: "Sailing",
