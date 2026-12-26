@@ -3,6 +3,10 @@
   "version": "2.1.6",
   "description": "Signal K plugin that automatically selects GNX display presets based on configurable Signal K path conditions",
   "main": "index.js",
+  "files": [
+    "dist",
+    "index.js"
+  ],
   "scripts": {
     "build": "tsc",
     "watch": "tsc -w",
@@ -20,9 +24,6 @@
     "url": "git+https://github.com/afds/signalk-gnx-display-preset-plugin.git"
   },
   "license": "Apache-2.0",
-  "dependencies": {
-    "@signalk/server-api": "^2.38.0"
-  },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "chai": "^6.3.0",

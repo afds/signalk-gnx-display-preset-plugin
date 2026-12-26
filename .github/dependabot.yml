@@ -5,7 +5,7 @@ version: 2
 updates:
   # ---------------------------------------------------------------------------
   # npm — root package.json
-  # Runtime deps (@signalk/server-api) stay ungrouped: they ship to users.
+  # Runtime deps (none at present) stay ungrouped: they ship to users.
   # Majors stay ungrouped across all groups (update-types restricts to minor/patch),
   # except @types/* which are cosmetic and grouped aggressively.
   # ---------------------------------------------------------------------------

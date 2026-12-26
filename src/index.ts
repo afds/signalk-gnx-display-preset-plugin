@@ -6,6 +6,36 @@ import { PluginOptions, ProfileConfig } from "./types";
 
 const pgnDefinitions = require("./pgns");
 
+const DEFAULT_PROFILE_NAME = "default";
+const DEFAULT_DEBOUNCE_MS = 1000;
+
+// navigation.racing.status values are those published by signalk-garmin-race-timer-plugin
+const DEFAULT_PROFILES: ProfileConfig[] = [
+  {
+    name: DEFAULT_PROFILE_NAME,
+    presets: [
+      {
+        // Not countdownPaused: an idle timer also reports that, which would hold this preset indefinitely
+        name: "Racing timer",
+        when: "navigation.racing.status == 'countdown'",
+      },
+      {
+        name: "Upwind",
+        when: "navigation.racing.status == 'racing' AND environment.wind.angleTrueWater BETWEEN(-90deg, 90deg, 5deg)",
+      },
+      {
+        // No hysteresis: Upwind is evaluated first, so its own deadband already covers this boundary
+        name: "Downwind",
+        when: "navigation.racing.status == 'racing' AND environment.wind.angleTrueWater OUTSIDE(-90deg, 90deg)",
+      },
+      {
+        name: "Sailing",
+        when: "true",
+      },
+    ],
+  },
+];
+
 export default function (app: any) {
   const debug = (...args: any[]) => app.debug(...args);
 
@@ -25,12 +55,24 @@ export default function (app: any) {
     return options.profiles?.find((p) => p.name === options.activeProfile);
   }
 
+  function sendPreset(index: number): void {
+    app.emit("nmea2000JsonOut", buildSelectPreset(index, src()));
+  }
+
+  // Anything emitted before the CAN connection has claimed an address is silently dropped,
+  // so repeat the current selection once output is possible.
+  function onN2kOutAvailable(): void {
+    if (lastPresetIndex === null) return;
+    debug("NMEA 2000 output available, re-sending preset %d", lastPresetIndex);
+    sendPreset(lastPresetIndex);
+  }
+
   function evaluateNow(): void {
     const profile = getActiveProfile();
     if (!profile) return;
 
     let result: number | null = null;
-    for (let i = 0; i < parsedPresets.length && i < 4; i++) {
+    for (let i = 0; i < parsedPresets.length; i++) {
       const node = parsedPresets[i];
       if (!node) continue;
       const previouslyActive = lastPresetIndex === i;
@@ -42,7 +84,7 @@ export default function (app: any) {
 
     if (result !== null && result !== lastPresetIndex) {
       debug("Preset changed: %s -> %d", lastPresetIndex, result);
-      app.emit("nmea2000JsonOut", buildSelectPreset(result, src()));
+      sendPreset(result);
       lastPresetIndex = result;
     } else if (result === null && lastPresetIndex !== null) {
       debug("No preset matches, was %d", lastPresetIndex);
@@ -51,7 +93,7 @@ export default function (app: any) {
   }
 
   function scheduleEvaluation(): void {
-    const debounceMs = options.debounceMs ?? 1000;
+    const debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
     const now = Date.now();
 
     // Track when we first scheduled an evaluation (since the last one fired)
@@ -84,53 +126,34 @@ export default function (app: any) {
       title: "GNX Display Preset Selector",
       properties: {
         sourceAddress: {
-          type: "number" as const,
+          type: "integer" as const,
           title: "Source Address",
           description: "NMEA 2000 source address for preset commands (note: the CAN gateway may override this)",
-          default: 0,
+          default: DEFAULT_SRC,
+          minimum: 0,
+          maximum: 253,
         },
         activeProfile: {
           type: "string" as const,
           title: "Active Profile",
           description: "Name of the profile to activate (must match a profile name below)",
-          default: "default",
+          default: DEFAULT_PROFILE_NAME,
         },
         debounceMs: {
-          type: "number" as const,
+          type: "integer" as const,
           title: "Debounce (ms)",
           description: "Delay in milliseconds before sending a preset command after conditions change",
-          default: 1000,
+          default: DEFAULT_DEBOUNCE_MS,
+          minimum: 0,
         },
         profiles: {
           type: "array" as const,
           title: "Profiles",
-          default: [
-            {
-              name: "default",
-              presets: [
-                {
-                  name: "Racing timer",
-                  when: "navigation.racing.status == 'countdown'",
-                },
-                {
-                  name: "Upwind",
-                  when: "navigation.racing.status == 'racing' AND environment.wind.angleTrueWater BETWEEN(-90deg, 90deg, 5deg)",
-                },
-                {
-                  name: "Downwind",
-                  when: "navigation.racing.status == 'racing' AND environment.wind.angleTrueWater OUTSIDE(-90deg, 90deg, 5deg)",
-                },
-                {
-                  name: "Sailing",
-                  when: "true",
-                },
-              ],
-            },
-          ],
+          default: DEFAULT_PROFILES,
           items: {
             type: "object" as const,
             title: "Profile",
-            required: ["name"],
+            required: ["name", "presets"],
             properties: {
               name: {
                 type: "string" as const,
@@ -182,9 +205,9 @@ export default function (app: any) {
     start: function (props: PluginOptions) {
       options = {
         sourceAddress: props.sourceAddress ?? DEFAULT_SRC,
-        activeProfile: props.activeProfile ?? "",
-        debounceMs: props.debounceMs ?? 1000,
-        profiles: props.profiles ?? [],
+        activeProfile: props.activeProfile ?? DEFAULT_PROFILE_NAME,
+        debounceMs: props.debounceMs ?? DEFAULT_DEBOUNCE_MS,
+        profiles: props.profiles ?? DEFAULT_PROFILES,
       };
       lastPresetIndex = null;
       parsedPresets = [];
@@ -203,7 +226,8 @@ export default function (app: any) {
 
       // Parse all preset expressions
       const allPaths = new Set<string>();
-      for (const preset of profile.presets) {
+      const parseErrors: string[] = [];
+      for (const preset of (profile.presets ?? []).slice(0, 4)) {
         if (preset.when && preset.when.trim()) {
           try {
             const node = parseExpression(preset.when);
@@ -214,7 +238,7 @@ export default function (app: any) {
           } catch (e: unknown) {
             const msg = e instanceof Error ? e.message : String(e);
             app.error(`Failed to parse expression for preset "${preset.name}": ${msg}`);
-            app.setPluginError(`Parse error in "${preset.name}": ${msg}`);
+            parseErrors.push(`Parse error in "${preset.name}": ${msg}`);
             parsedPresets.push(null);
           }
         } else {
@@ -222,37 +246,48 @@ export default function (app: any) {
         }
       }
 
-      const paths = Array.from(allPaths);
-      if (paths.length === 0) {
-        app.setPluginStatus("Active profile has no conditions");
-        debug('Profile "%s" has no paths to subscribe to', profile.name);
+      // Set last: a later status would replace the error in the admin UI
+      const reportStatus = (status: string) => {
+        if (parseErrors.length > 0) app.setPluginError(parseErrors.join("; "));
+        else app.setPluginStatus(status);
+      };
+
+      if (!parsedPresets.some((node) => node !== null)) {
+        reportStatus("Active profile has no conditions");
+        debug('Profile "%s" has no usable conditions', profile.name);
         return;
       }
 
-      debug("Subscribing to paths: %j", paths);
+      const paths = Array.from(allPaths);
+      reportStatus(`Running profile "${profile.name}" (${paths.length} paths)`);
 
-      app.subscriptionmanager.subscribe(
-        {
-          context: "vessels.self",
-          subscribe: paths.map((path) => ({ path, period: 1000 })),
-        },
-        unsubscribes,
-        (err: unknown) => {
-          const msg = err instanceof Error ? err.message : String(err);
-          app.error(msg);
-          app.setPluginError(msg);
-        },
-        (_delta: any) => {
-          scheduleEvaluation();
-        },
-      );
+      app.on("nmea2000OutAvailable", onN2kOutAvailable);
 
+      if (paths.length > 0) {
+        debug("Subscribing to paths: %j", paths);
+        app.subscriptionmanager.subscribe(
+          {
+            context: "vessels.self",
+            subscribe: paths.map((path) => ({ path, period: 1000 })),
+          },
+          unsubscribes,
+          (err: unknown) => {
+            const msg = err instanceof Error ? err.message : String(err);
+            app.error(msg);
+            app.setPluginError(msg);
+          },
+          (_delta: any) => {
+            scheduleEvaluation();
+          },
+        );
+      }
+
+      // Also covers profiles that only use true/false and so have no path updates to react to
       initialTimer = setTimeout(() => {
         initialTimer = null;
         evaluateNow();
       }, 1000);
 
-      app.setPluginStatus(`Running profile "${profile.name}" (${paths.length} paths)`);
       debug('Plugin started with profile "%s"', profile.name);
     },
 
@@ -266,6 +301,7 @@ export default function (app: any) {
         clearTimeout(initialTimer);
         initialTimer = null;
       }
+      app.removeListener("nmea2000OutAvailable", onN2kOutAvailable);
       unsubscribes.forEach((f) => f());
       unsubscribes = [];
       lastPresetIndex = null;

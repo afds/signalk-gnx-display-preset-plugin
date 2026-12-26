@@ -307,3 +307,11 @@ describe('parser rejects malformed values', () => {
     }
   })
 })
+
+describe('Hyphenated paths', () => {
+  it('accepts a hyphen inside a path', () => {
+    expect(parseExpression('electrical.batteries.house-1.voltage > -12')).to.deep.equal({
+      kind: 'gt', path: 'electrical.batteries.house-1.voltage', value: -12
+    })
+  })
+})

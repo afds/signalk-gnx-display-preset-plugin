@@ -9,14 +9,23 @@ Signal K plugin that automatically switches Garmin GNX display presets based on 
 
 When racing, different display layouts are useful at different times — a countdown timer during the start sequence, upwind instruments when beating, downwind instruments when running. This plugin monitors Signal K paths and sends NMEA 2000 commands to your GNX display to switch presets automatically.
 
+## Requirements
+
+- A Signal K server with an NMEA 2000 connection that can transmit, on the same network as the GNX display.
+- For the default racing profile:
+  - `navigation.racing.status`. This path is not part of the Signal K specification. [signalk-garmin-race-timer-plugin](https://github.com/afds/signalk-garmin-race-timer-plugin) ([npm](https://www.npmjs.com/package/signalk-garmin-race-timer-plugin)) publishes it from a Garmin race timer on the NMEA 2000 network, with the values `countdown`, `countdownPaused`, `racing` and `raceFinished`. Without it, or another source of the same values, the default profile always selects the Sailing preset.
+  - `environment.wind.angleTrueWater`, the true wind angle in radians, negative to port.
+
+Profiles that use other paths do not need the race timer plugin.
+
 ## Configuration
 
 | Setting | Default | Description |
 |---|---|---|
-| Source Address | `0` | NMEA 2000 source address for preset commands (CAN gateway may override) |
+| Source Address | `0` | NMEA 2000 source address (0-253) for preset commands (CAN gateway may override) |
 | Active Profile | `default` | Name of the profile to activate |
-| Debounce (ms) | `1000` | Delay before sending a command after conditions change |
-| Profiles | see below | Array of profile configurations |
+| Debounce (ms) | `1000` | Delay before evaluating after a path updates. While updates keep arriving, the delay is at most twice this value |
+| Profiles | see below | Array of profile configurations; the [default profile](#default-profile) is used when none is configured |
 
 ### Profiles and presets
 
@@ -55,6 +64,8 @@ environment.wind.angleTrueWater BETWEEN(-90deg, 90deg, 5deg)
 
 The `deg` suffix works for the hysteresis argument too, since the tokenizer converts degrees to radians uniformly.
 
+Because the first match wins, a preset's hysteresis has no effect at a boundary where an earlier preset already matches. In the default profile only Upwind needs it: Downwind is entered past ±95°, and Upwind again at ±90°.
+
 Hysteresis is currently supported only on `BETWEEN` and `OUTSIDE`. Other comparison operators (`>`, `<`, `>=`, `<=`) do not accept a hysteresis argument.
 
 #### Logic
@@ -68,13 +79,19 @@ Hysteresis is currently supported only on `BETWEEN` and `OUTSIDE`. Other compari
 
 Precedence: `NOT` > `AND` > `OR` (standard boolean).
 
-#### Units
+A comparison with a path that has no value is false, whichever operator is used, including `!=`. `NOT` inverts that: `NOT path == 'value'` is true when the path is missing.
+
+#### Values
+
+Paths may contain letters, digits, `.`, `_` and `-`. Strings must be in single quotes. Numbers are plain decimals such as `-0.5`.
+
+#### Constants
 
 Use `true` for a fallback preset that always matches, and `false` (or empty) for an unused preset slot.
 
 #### Units
 
-Append `deg` to any number to convert degrees to radians for comparison against Signal K values:
+Append `deg` to any number to convert degrees to radians for comparison against Signal K values. It must be lowercase and directly follow the number (`90deg`, not `90 deg`):
 
 ```
 environment.wind.angleTrueWater BETWEEN(-90deg, 90deg)
@@ -88,10 +105,14 @@ The plugin ships with a default racing profile:
 |---|---|---|
 | 0 | Racing timer | `navigation.racing.status == 'countdown'` |
 | 1 | Upwind | `navigation.racing.status == 'racing' AND environment.wind.angleTrueWater BETWEEN(-90deg, 90deg, 5deg)` |
-| 2 | Downwind | `navigation.racing.status == 'racing' AND environment.wind.angleTrueWater OUTSIDE(-90deg, 90deg, 5deg)` |
+| 2 | Downwind | `navigation.racing.status == 'racing' AND environment.wind.angleTrueWater OUTSIDE(-90deg, 90deg)` |
 | 3 | Sailing | `true` |
 
-Preset 0 takes priority: during countdown, the Racing timer display is always shown regardless of wind angle. Preset 3 uses `true` which always matches — since presets 0-2 are evaluated first, it acts as a general sailing fallback when no other preset applies (including when Signal K paths are missing).
+The race status comes from [signalk-garmin-race-timer-plugin](https://github.com/afds/signalk-garmin-race-timer-plugin); see [Requirements](#requirements).
+
+Preset 0 takes priority: while the countdown is running, the Racing timer display is always shown regardless of wind angle. Preset 3 uses `true` which always matches — since presets 0-2 are evaluated first, it acts as a general sailing fallback when no other preset applies (including after the race has finished, and when Signal K paths are missing).
+
+A paused countdown also selects Sailing. The race timer reports `countdownPaused` both when a countdown is paused and when it has been reset and is idle, so including it would keep the Racing timer preset on whenever the timer is switched on but not in use. To show the timer in both cases anyway, use `navigation.racing.status == 'countdown' OR navigation.racing.status == 'countdownPaused'` for preset 0.
 
 ## REST API
 
@@ -119,8 +140,13 @@ Returns:
 2. When any subscribed path updates, evaluation is scheduled (debounced).
 3. Presets are evaluated in order (0-3). The first preset whose expression matches is selected.
 4. If the selected preset differs from the current one, the plugin emits a PGN 61184 (Garmin proprietary) NMEA 2000 command to switch the GNX display.
+5. When the NMEA 2000 connection becomes able to transmit, the current preset is sent again, since commands sent earlier are lost.
 
-Expressions are parsed once at startup — at runtime the plugin only traverses a small cached AST. A full evaluation cycle across all 4 presets takes under 100 nanoseconds, adding negligible CPU load even at high Signal K data rates.
+The plugin does not read back the preset shown on the display. If you change it by hand or power-cycle the display, the plugin does not send the preset again until the selected preset changes or the plugin restarts.
+
+If an expression cannot be parsed, its preset is skipped and the error is shown as the plugin status.
+
+Expressions are parsed once at startup — at runtime the plugin only traverses a small cached AST. The CPU load is negligible, even at high Signal K data rates.
 
 ## Disclaimer
 
