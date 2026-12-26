@@ -35,6 +35,29 @@ const DEFAULT_PROFILES: ProfileConfig[] = [
       },
     ],
   },
+  {
+    // For signalk-racer's own start timer, which publishes no navigation.racing.status.
+    // startTime != '' is false while startTime is null or missing, i.e. the timer is not started.
+    name: "signalk-racer",
+    presets: [
+      {
+        name: "Racing timer",
+        when: "navigation.racing.timeToStart > 0 AND navigation.racing.startTime != ''",
+      },
+      {
+        name: "Upwind",
+        when: "navigation.racing.timeToStart == 0 AND navigation.racing.startTime != '' AND environment.wind.angleTrueWater BETWEEN(-80deg, 80deg, 20deg)",
+      },
+      {
+        name: "Downwind",
+        when: "navigation.racing.timeToStart == 0 AND navigation.racing.startTime != '' AND environment.wind.angleTrueWater OUTSIDE(-80deg, 80deg)",
+      },
+      {
+        name: "Sailing",
+        when: "true",
+      },
+    ],
+  },
 ];
 
 export default function (app: any) {

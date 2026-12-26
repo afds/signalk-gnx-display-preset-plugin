@@ -514,11 +514,21 @@ describe('Default profile', () => {
 })
 
 
-describe('README profile for signalk-racer', () => {
-  // Read from the README so that the documented expressions are the ones tested
+describe('README profile tables', () => {
   const readme = require('fs').readFileSync(require('path').join(__dirname, '../README.md'), 'utf8')
-  const section = readme.split('### Using with signalk-racer')[1].split('\n## ')[0]
-  const presets = [...section.matchAll(/^\| \d \| ([^|]+) \| `([^`]+)` \|$/gm)].map(m => ({ name: m[1], when: m[2] }))
+
+  for (const [name, heading] of [['default', '### Default profile'], ['signalk-racer', '### Using with signalk-racer']]) {
+    it(`matches the built-in ${name} profile`, () => {
+      const section = readme.split(heading + '\n')[1].split(/\n##+ /)[0]
+      const documented = [...section.matchAll(/^\| \d \| ([^|]+) \| `([^`]+)` \|$/gm)].map(m => ({ name: m[1], when: m[2] }))
+      const profile = pluginFactory(createMockApp({})).schema.properties.profiles.default.find(p => p.name === name)
+      expect(documented).to.deep.equal(profile.presets)
+    })
+  }
+})
+
+
+describe('signalk-racer profile', () => {
   const START = '2026-10-30T10:05:00.000Z'
 
   // The values racer's own timer publishes
@@ -530,14 +540,13 @@ describe('README profile for signalk-racer', () => {
     ['reset', 300, null, 40, 3]
   ]) {
     it(`${state} selects preset ${expected}`, async () => {
-      expect(presets).to.have.lengthOf(4)
       const app = createMockApp({
         'navigation.racing.timeToStart.value': timeToStart,
         'navigation.racing.startTime.value': startTime,
         'environment.wind.angleTrueWater.value': twa * Math.PI / 180
       })
       const plugin = pluginFactory(app)
-      plugin.start({ activeProfile: 'racer', debounceMs: 1, profiles: [{ name: 'racer', presets }] })
+      plugin.start({ activeProfile: 'signalk-racer', debounceMs: 1 })
       app._deltaCb({})
       await new Promise(resolve => setTimeout(resolve, 15))
       plugin.stop()

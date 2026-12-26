@@ -16,7 +16,7 @@ When racing, different display layouts are useful at different times — a count
   - `navigation.racing.status`. This path is not part of the Signal K specification. [signalk-garmin-race-timer-plugin](https://github.com/afds/signalk-garmin-race-timer-plugin) ([npm](https://www.npmjs.com/package/signalk-garmin-race-timer-plugin)) publishes it from a Garmin race timer on the NMEA 2000 network, with the values `countdown`, `countdownPaused`, `racing` and `raceFinished`. Without it, or another source of the same values, the default profile always selects the Sailing preset.
   - `environment.wind.angleTrueWater`, the true wind angle in radians, negative to port.
 
-Profiles that use other paths do not need the race timer plugin. For example, [signalk-racer](https://github.com/gregw/signalk-racer) can be used instead, with [a profile of its own](#using-with-signalk-racer).
+Profiles that use other paths do not need the race timer plugin. For example, [signalk-racer](https://github.com/gregw/signalk-racer) can be used instead, with the built-in [`signalk-racer` profile](#using-with-signalk-racer).
 
 ## Configuration
 
@@ -25,7 +25,7 @@ Profiles that use other paths do not need the race timer plugin. For example, [s
 | Source Address | `0` | NMEA 2000 source address (0-253) for preset commands (CAN gateway may override) |
 | Active Profile | `default` | Name of the profile to activate |
 | Debounce (ms) | `1000` | Delay before evaluating after a path updates. While updates keep arriving, the delay is at most twice this value |
-| Profiles | see below | Array of profile configurations; the [default profile](#default-profile) is used when none is configured |
+| Profiles | see below | Array of profile configurations; the built-in [`default`](#default-profile) and [`signalk-racer`](#using-with-signalk-racer) profiles are used when none are configured |
 
 ### Profiles and presets
 
@@ -99,7 +99,7 @@ environment.wind.angleTrueWater BETWEEN(-90deg, 90deg)
 
 ### Default profile
 
-The plugin ships with a default racing profile:
+The plugin ships with two profiles: `default`, and [`signalk-racer`](#using-with-signalk-racer) for use with that plugin's own timer. The `default` profile is:
 
 | Preset | Name | Expression |
 |---|---|---|
@@ -119,7 +119,7 @@ A paused countdown also selects Sailing. The race timer reports `countdownPaused
 [signalk-racer](https://github.com/gregw/signalk-racer) ([npm](https://www.npmjs.com/package/signalk-racer)) is recommended for start line data, such as the distance to the line and time to burn, and has a start timer that needs no Garmin race timer.
 
 - **Together with signalk-garmin-race-timer-plugin:** the default profile works as it is. The race timer plugin publishes the race status, and racer (2.1.0 or later) follows the same timer.
-- **With racer's own timer only:** racer does not publish `navigation.racing.status`, so the default profile would always select Sailing. Use these expressions instead:
+- **With racer's own timer only:** racer does not publish `navigation.racing.status`, so the default profile would always select Sailing. Set Active Profile to `signalk-racer` instead:
 
 | Preset | Name | Expression |
 |---|---|---|
@@ -127,6 +127,8 @@ A paused countdown also selects Sailing. The race timer reports `countdownPaused
 | 1 | Upwind | `navigation.racing.timeToStart == 0 AND navigation.racing.startTime != '' AND environment.wind.angleTrueWater BETWEEN(-80deg, 80deg, 20deg)` |
 | 2 | Downwind | `navigation.racing.timeToStart == 0 AND navigation.racing.startTime != '' AND environment.wind.angleTrueWater OUTSIDE(-80deg, 80deg)` |
 | 3 | Sailing | `true` |
+
+If you saved this plugin's configuration before this profile was added, it is not in your list of profiles: add a profile named `signalk-racer` with the expressions above.
 
 `navigation.racing.startTime != ''` is true only while a start time is set, so a timer that has not been started selects Sailing. Racer has no "finished" state: Upwind and Downwind stay in use until you reset its timer.
 
@@ -144,7 +146,7 @@ Returns:
 {
   "activeProfile": "default",
   "activePreset": 1,
-  "profiles": ["default"]
+  "profiles": ["default", "signalk-racer"]
 }
 ```
 
